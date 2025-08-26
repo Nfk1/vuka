@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Мессенджер с авторизацией, друзьями и приватными чатами</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        max-width: 600px;
+        margin: 20px auto;
+      }
+      #registerDiv,
+      #loginDiv,
+      #friendsDiv,
+      #chatDiv {
+        border: 1px solid #ccc;
+        padding: 15px;
+        border-radius: 6px;
+        background: #fafafa;
+        margin-bottom: 15px;
+      }
+      #chat {
+        height: 350px;
+        border: 1px solid #aaa;
+        overflow-y: auto;
+        margin-bottom: 10px;
+        padding: 10px;
+        background: #fff;
+      }
+      .message {
+        margin: 5px 0;
+        padding: 6px 12px;
+        border-radius: 6px;
+        max-width: 80%;
+        word-wrap: break-word;
+      }
+      .my-message {
+        background-color: #dcf8c6;
+        margin-left: auto;
+        text-align: right;
+      }
+      .other-message {
+        background-color: #f1f0f0;
+        margin-right: auto;
+        text-align: left;
+      }
+      #messageInput {
+        width: 75%;
+        padding: 8px;
+        font-size: 16px;
+      }
+      #sendBtn {
+        padding: 9px 15px;
+        font-size: 16px;
+        margin-left: 5px;
+        background: #4caf50;
+        color: white;
+        border: none;
+        border-radius: 5px;
+        cursor: pointer;
+      }
+      #sendBtn:hover {
+        background: #45a049;
+      }
+      ul {
+        list-style: none;
+        padding: 0;
+        max-height: 150px;
+        overflow-y: auto;
+      }
+      li {
+        padding: 8px 10px;
+        border-bottom: 1px solid #ccc;
+        cursor: pointer;
+      }
+      li:hover {
+        background: #eee;
+      }
+      input,
+      button {
+        margin: 5px 0;
+      }
+      #friendCodeInput {
+        width: 200px;
+        padding: 6px;
+      }
+      #addFriendBtn {
+        padding: 6px 10px;
+        cursor: pointer;
+      }
+    </style>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+  </head>
+  <body>
+    <div id="registerDiv">
+      <h3>Регистрация</h3>
+      <input type="text" id="regNickname" placeholder="Ник" /><br />
+      <input type="email" id="regEmail" placeholder="Email" /><br />
+      <input type="password" id="regPassword" placeholder="Пароль" /><br />
+      <button id="registerBtn">Зарегистрироваться</button>
+    </div>
+
+    <div id="loginDiv">
+      <h3>Вход</h3>
+      <input type="email" id="loginEmail" placeholder="Email" /><br />
+      <input type="password" id="loginPassword" placeholder="Пароль" /><br />
+      <button id="loginBtn">Войти</button>
+    </div>
+
+    <div id="friendsDiv" style="display: none">
+      <h3>Добро пожаловать, <span id="userNickname"></span>!</h3>
+      <p>
+        Ваш код для добавления друзьям: <b><span id="userCode"></span></b>
+      </p>
+      <input
+        type="text"
+        id="friendCodeInput"
+        placeholder="Введите код друга"
+        maxlength="6"
+      />
+      <button id="addFriendBtn">Добавить друга</button>
+      <h4>Список друзей</h4>
+      <ul id="friendsList"></ul>
+      <button id="logoutBtn">Выйти</button>
+    </div>
+
+    <div id="chatDiv" style="display: none">
+      <h3>Чат с <span id="chatFriendName"></span></h3>
+      <div id="chat"></div>
+      <input type="text" id="messageInput" placeholder="Введите сообщение..." />
+      <button id="sendBtn">Отправить</button>
+      <button id="backToFriendsBtn" style="margin-top: 10px">
+        Назад к друзьям
+      </button>
+    </div>
+    <script>
+      document.addEventListener("DOMContentLoaded", () => {
+        // Firebase config
+        const firebaseConfig = {
+          apiKey: "AIzaSyC0AIM3gyJjCDCmloE0yxa6huEHaZTYtL4",
+          authDomain: "mess-3f931.firebaseapp.com",
+          databaseURL: "https://mess-3f931-default-rtdb.firebaseio.com",
+          projectId: "mess-3f931",
+          storageBucket: "mess-3f931.firebasestorage.app",
+          messagingSenderId: "102842967205",
+          appId: "1:102842967205:web:eafa86a55708805323d94c",
+          measurementId: "G-FXPZGW3X9T",
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.database();
+
+        // --- Регистрация и авторизация ---
+        // Создаём модальные окна для регистрации и входа
+        const regModal = document.createElement("div");
+        regModal.innerHTML = `
+          <div id="registerDiv" style="display:none;position:fixed;z-index:1000;left:0;top:0;width:100vw;height:100vh;background:rgba(0,0,0,0.2);display:flex;align-items:center;justify-content:center;">
+            <div style="background:#fff;padding:24px 32px;border-radius:10px;box-shadow:0 2px 16px #0002;">
+              <h2>Регистрация</h2>
+              <input type="text" id="regNickname" placeholder="Ник" style="display:block;margin-bottom:10px;width:100%;"/>
+              <input type="email" id="regEmail" placeholder="Email" style="display:block;margin-bottom:10px;width:100%;"/>
+              <input type="password" id="regPassword" placeholder="Пароль" style="display:block;margin-bottom:10px;width:100%;"/>
+              <button id="registerBtn" style="width:100%;">Зарегистрироваться</button>
+              <p style="margin-top:10px;text-align:center;">Уже есть аккаунт? <a href="#" id="showLogin">Войти</a></p>
+            </div>
+          </div>
+          <div id="loginDiv" style="display:none;position:fixed;z-index:1000;left:0;top:0;width:100vw;height:100vh;background:rgba(0,0,0,0.2);display:flex;align-items:center;justify-content:center;">
+            <div style="background:#fff;padding:24px 32px;border-radius:10px;box-shadow:0 2px 16px #0002;">
+              <h2>Вход</h2>
+              <input type="email" id="loginEmail" placeholder="Email" style="display:block;margin-bottom:10px;width:100%;"/>
+              <input type="password" id="loginPassword" placeholder="Пароль" style="display:block;margin-bottom:10px;width:100%;"/>
+              <button id="loginBtn" style="width:100%;">Войти</button>
+              <p style="margin-top:10px;text-align:center;">Нет аккаунта? <a href="#" id="showRegister">Регистрация</a></p>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(regModal);
+
+        const registerDiv = document.getElementById("registerDiv");
+        const regNickname = document.getElementById("regNickname");
+        const regEmail = document.getElementById("regEmail");
+        const regPassword = document.getElementById("regPassword");
+        const registerBtn = document.getElementById("registerBtn");
+        const showLogin = document.getElementById("showLogin");
+
+        const loginDiv = document.getElementById("loginDiv");
+        const loginEmail = document.getElementById("loginEmail");
+        const loginPassword = document.getElementById("loginPassword");
+        const loginBtn = document.getElementById("loginBtn");
+        const showRegister = document.getElementById("showRegister");
+
+        // --- Основные элементы мессенджера ---
+        // Добавьте эти элементы в ваш HTML!
+        const friendsDiv = document.getElementById("friendsDiv"); // блок друзей
+        const userNicknameSpan = document.getElementById("userNickname"); // span для ника
+        const userCodeSpan = document.getElementById("userCode"); // span для кода
+        const friendCodeInput = document.getElementById("friendCodeInput"); // input для кода друга
+        const addFriendBtn = document.getElementById("addFriendBtn");
+        const friendsList = document.getElementById("friendsList"); // ul для друзей
+        const logoutBtn = document.getElementById("logoutBtn");
+
+        const chatDiv = document.getElementById("chatDiv"); // блок чата
+        const chatFriendNameSpan = document.getElementById("chatFriendName");
+        const chat = document.getElementById("chat");
+        const messageInput = document.getElementById("messageInput");
+        const sendBtn = document.getElementById("sendBtn");
+        const backToFriendsBtn = document.getElementById("backToFriendsBtn");
+
+        // --- Переменные состояния ---
+        let currentUser = null;
+        let currentUserData = null;
+        let currentChatFriend = null;
+        let messagesRef = null;
+
+        // --- Показать/скрыть модалки ---
+        function showRegisterModal() {
+          registerDiv.style.display = "flex";
+          loginDiv.style.display = "none";
+        }
+        function showLoginModal() {
+          registerDiv.style.display = "none";
+          loginDiv.style.display = "flex";
+        }
+        showRegister.addEventListener("click", (e) => {
+          e.preventDefault();
+          showRegisterModal();
+        });
+        showLogin.addEventListener("click", (e) => {
+          e.preventDefault();
+          showLoginModal();
+        });
+
+        // --- Генерация уникального кода ---
+        function generateUniqueCode() {
+          return Math.random().toString(36).substring(2, 8).toUpperCase();
+        }
+
+        // --- Регистрация ---
+        registerBtn.addEventListener("click", () => {
+          const nickname = regNickname.value.trim();
+          const email = regEmail.value.trim();
+          const password = regPassword.value.trim();
+          if (!nickname || !email || !password) {
+            alert("Пожалуйста, заполните все поля регистрации");
+            return;
+          }
+          auth
+            .createUserWithEmailAndPassword(email, password)
+            .then((cred) => {
+              const uid = cred.user.uid;
+              const code = generateUniqueCode();
+              return db.ref("users/" + uid).set({
+                nickname,
+                email,
+                code,
+              });
+            })
+            .then(() => {
+              alert("Регистрация прошла успешно! Войдите в систему");
+              showLoginModal();
+              regNickname.value = "";
+              regEmail.value = "";
+              regPassword.value = "";
+            })
+            .catch((e) => alert("Ошибка регистрации: " + e.message));
+        });
+
+        // --- Вход ---
+        loginBtn.addEventListener("click", () => {
+          const email = loginEmail.value.trim();
+          const password = loginPassword.value.trim();
+          if (!email || !password) {
+            alert("Введите email и пароль");
+            return;
+          }
+          auth
+            .signInWithEmailAndPassword(email, password)
+            .catch((err) => alert("Ошибка входа: " + err.message));
+        });
+
+        // --- Смена состояния авторизации ---
+        auth.onAuthStateChanged((user) => {
+          if (user) {
+            currentUser = user;
+            db.ref("users/" + user.uid)
+              .once("value")
+              .then((snap) => {
+                currentUserData = snap.val();
+                userNicknameSpan.textContent = currentUserData.nickname;
+                userCodeSpan.textContent = currentUserData.code;
+                loginDiv.style.display = "none";
+                registerDiv.style.display = "none";
+                friendsDiv.style.display = "block";
+                chatDiv.style.display = "none";
+                loadFriends();
+              });
+          } else {
+            currentUser = null;
+            currentUserData = null;
+            showLoginModal();
+            friendsDiv.style.display = "none";
+            chatDiv.style.display = "none";
+            if (friendsList) friendsList.innerHTML = "";
+            if (chat) chat.innerHTML = "";
+          }
+        });
+
+        // --- Загрузка друзей ---
+        function loadFriends() {
+          friendsList.innerHTML = "";
+          const ref = db.ref("friends/" + currentUser.uid);
+          ref.off();
+          ref.on("value", (snap) => {
+            friendsList.innerHTML = "";
+            const friends = snap.val() || {};
+            if (Object.keys(friends).length === 0) {
+              friendsList.innerHTML = "<li>Список друзей пуст</li>";
+              return;
+            }
+            Object.keys(friends).forEach((friendUid) => {
+              db.ref("users/" + friendUid)
+                .once("value")
+                .then((friendSnap) => {
+                  const friendData = friendSnap.val();
+                  if (!friendData) return;
+                  const li = document.createElement("li");
+                  li.textContent =
+                    friendData.nickname + " (" + friendData.code + ")";
+                  li.onclick = () =>
+                    openChatWith(friendUid, friendData.nickname);
+                  friendsList.appendChild(li);
+                });
+            });
+          });
+        }
+
+        // --- Открыть чат ---
+        function openChatWith(friendUid, friendNickname) {
+          currentChatFriend = { uid: friendUid, nickname: friendNickname };
+          friendsDiv.style.display = "none";
+          chatDiv.style.display = "block";
+          chatFriendNameSpan.textContent = friendNickname;
+          chat.innerHTML = "";
+
+          if (messagesRef) messagesRef.off();
+
+          const chatId = getChatId(currentUser.uid, friendUid);
+          messagesRef = db.ref("private_chats/" + chatId);
+          messagesRef
+            .orderByChild("timestamp")
+            .limitToLast(100)
+            .on("child_added", (snap) => {
+              addMessage(snap.val());
+            });
+        }
+
+        // --- Получение ID приватного чата ---
+        function getChatId(uid1, uid2) {
+          return [uid1, uid2].sort().join("_");
+        }
+
+        // --- Назад к друзьям ---
+        backToFriendsBtn.addEventListener("click", () => {
+          if (messagesRef) messagesRef.off();
+          chatDiv.style.display = "none";
+          friendsDiv.style.display = "block";
+          currentChatFriend = null;
+          chat.innerHTML = "";
+        });
+
+        // --- Отправка сообщения ---
+        sendBtn.addEventListener("click", () => {
+          const text = messageInput.value.trim();
+          if (!text) return;
+          if (!currentChatFriend) {
+            alert("Выберите друга для общения");
+            return;
+          }
+          const chatId = getChatId(currentUser.uid, currentChatFriend.uid);
+          db.ref("private_chats/" + chatId).push({
+            author: currentUser.uid,
+            text,
+            timestamp: Date.now(),
+          });
+          messageInput.value = "";
+        });
+
+        messageInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            sendBtn.click();
+          }
+        });
+
+        // --- Вывод сообщений в чат ---
+        function addMessage(data) {
+          const div = document.createElement("div");
+          div.classList.add("message");
+          if (data.author === currentUser.uid) {
+            div.classList.add("my-message");
+            div.textContent = "Вы: " + data.text;
+          } else {
+            const friendNickname = currentChatFriend
+              ? currentChatFriend.nickname
+              : "Друг";
+            div.classList.add("other-message");
+            div.textContent = friendNickname + ": " + data.text;
+          }
+          chat.appendChild(div);
+          chat.scrollTop = chat.scrollHeight;
+        }
+
+        // --- Выход ---
+        logoutBtn.addEventListener("click", () => {
+          auth
+            .signOut()
+            .then(() => {
+              alert("Вы вышли из системы");
+            })
+            .catch((error) => {
+              alert("Ошибка при выходе: " + error.message);
+            });
+        });
+
+        // --- Добавление друга по коду ---
+        addFriendBtn.addEventListener("click", () => {
+          const friendCode = friendCodeInput.value.trim();
+          if (!friendCode) {
+            alert("Введите код друга");
+            return;
+          }
+          db.ref("users")
+            .orderByChild("code")
+            .equalTo(friendCode)
+            .once("value")
+            .then((snapshot) => {
+              const user = snapshot.val();
+              if (!user) {
+                alert("Пользователь с таким кодом не найден");
+                return;
+              }
+              const friendUid = Object.keys(user)[0];
+              db.ref(`friends/${currentUser.uid}/${friendUid}`).set(true);
+              db.ref(`friends/${friendUid}/${currentUser.uid}`).set(true);
+              alert("Друг добавлен!");
+              friendCodeInput.value = "";
+              loadFriends();
+            })
+            .catch((error) => {
+              alert("Ошибка при добавлении друга: " + error.message);
+            });
+        });
+
+        // --- Обработка ошибок ---
+        window.addEventListener("error", (event) => {
+          console.error("Произошла ошибка:", event.error);
+          alert("Произошла ошибка в работе приложения");
+        });
+
+        // --- Инициализация ---
+        showLoginModal();
+      });
+    </script>
+  </body>
+</html>
